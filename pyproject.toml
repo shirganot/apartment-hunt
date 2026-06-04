@@ -1,0 +1,13 @@
+[project]
+name = "apartments-hunt"
+version = "0.1.0"
+description = "Scrape Facebook groups for apartment listings via Apify"
+requires-python = ">=3.12"
+dependencies = [
+    "apify-client>=3.0.2",
+    "python-dotenv>=1.2.2",
+    "supabase>=2.0.0",
+]
+
+[project.scripts]
+apartments-hunt = "apartments_hunt.main:main"
