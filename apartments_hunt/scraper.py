@@ -1,9 +1,11 @@
 import asyncio
-import os
 
 from apify_client import ApifyClientAsync
 
-from .config import LAUNCH_DELAY, MAX_CONCURRENT
+from .config import settings
+from .logger import get_logger
+
+log = get_logger()
 
 
 async def scrape_group(
@@ -13,11 +15,10 @@ async def scrape_group(
     max_posts: int = 50,
 ) -> tuple[str, list[dict], str, str]:
     async with semaphore:
-        print(f"Starting: {group_url}")
+        log.info("Scraping group", extra={"url": group_url})
         proxy: dict = {"useApifyProxy": True}
-        proxy_groups_env = os.environ.get("APIFY_PROXY_GROUPS", "")
-        if proxy_groups_env:
-            proxy["apifyProxyGroups"] = [g.strip() for g in proxy_groups_env.split(",")]
+        if settings.apify_proxy_groups:
+            proxy["apifyProxyGroups"] = [g.strip() for g in settings.apify_proxy_groups.split(",")]
 
         run_input = {
             "startUrls": [{"url": group_url}],
@@ -30,33 +31,31 @@ async def scrape_group(
             "scrapeEvents": False,
             "proxy": proxy,
         }
-        run = await client.actor("apify/facebook-groups-scraper").call(run_input=run_input)
-        run_id: str = run.id
-        dataset_id: str = run.default_dataset_id
-        items = [item async for item in client.dataset(dataset_id).iterate_items()]
-        print(f"Done: {group_url} — {len(items)} posts (run={run_id})")
-        return group_url, items, run_id, dataset_id
+        apify_run = await client.actor("apify/facebook-groups-scraper").call(run_input=run_input)
+        apify_run_id: str = apify_run.id
+        dataset_id: str = apify_run.default_dataset_id
+        posts = [post async for post in client.dataset(dataset_id).iterate_items()]
+        log.info("Group scraped", extra={"url": group_url, "posts": len(posts), "apify_run_id": apify_run_id})
+        return group_url, posts, apify_run_id, dataset_id
 
 
 async def scrape_all(
     group_urls: list[str], max_posts: int = 50
 ) -> list[tuple[str, list[dict], str, str]]:
-    token = os.environ["APIFY_API_TOKEN"]
-    semaphore = asyncio.Semaphore(MAX_CONCURRENT)
-
-    client = ApifyClientAsync(token)
+    semaphore = asyncio.Semaphore(settings.max_concurrent)
+    client = ApifyClientAsync(settings.apify_api_token)
     tasks = []
-    for i, url in enumerate(group_urls):
-        if i > 0:
-            await asyncio.sleep(LAUNCH_DELAY)
+    for index, url in enumerate(group_urls):
+        if index > 0:
+            await asyncio.sleep(settings.launch_delay)
         tasks.append(asyncio.create_task(scrape_group(client, url, semaphore, max_posts)))
 
-    results = await asyncio.gather(*tasks, return_exceptions=True)
+    gather_results = await asyncio.gather(*tasks, return_exceptions=True)
 
-    output = []
-    for url, result in zip(group_urls, results):
-        if isinstance(result, Exception):
-            print(f"Failed {url}: {result}")
+    successful = []
+    for url, gather_result in zip(group_urls, gather_results):
+        if isinstance(gather_result, Exception):
+            log.error("Group scrape failed", extra={"url": url, "error": str(gather_result)})
         else:
-            output.append(result)
-    return output
+            successful.append(gather_result)
+    return successful

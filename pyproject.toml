@@ -5,9 +5,18 @@ description = "Scrape Facebook groups for apartment listings via Apify"
 requires-python = ">=3.12"
 dependencies = [
     "apify-client>=3.0.2",
-    "python-dotenv>=1.2.2",
+    "litellm>=1.40.0",
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.0.0",
     "supabase>=2.0.0",
 ]
 
 [project.scripts]
 apartments-hunt = "apartments_hunt.main:main"
+
+[tool.uv]
+package = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
